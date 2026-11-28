@@ -31,6 +31,7 @@ spec:
             - worker
             - -l
             - info
+            - --concurrency=2
 
           envFrom:
             - configMapRef:
@@ -59,6 +60,7 @@ spec:
         - name: google-tts-key
           secret:
             secretName: google-tts-key
+            optional: true
             items:
               - key: google-tts.json
                 path: google-tts.json

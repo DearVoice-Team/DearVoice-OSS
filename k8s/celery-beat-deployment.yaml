@@ -59,6 +59,7 @@ spec:
         - name: google-tts-key
           secret:
             secretName: google-tts-key
+            optional: true
             items:
               - key: google-tts.json
                 path: google-tts.json
