@@ -224,9 +224,10 @@ echo "  넣은 키: $(printf '%s\n' "${PUT_KEYS[@]}" | LC_ALL=C sort | paste -sd
 # ---------------------------------------------------------------- google-tts-key
 step "google-tts-key"
 KEY_PATH="$(env_get GOOGLE_APPLICATION_CREDENTIALS)"
-if [ -n "$KEY_PATH" ] && [ "${KEY_PATH:0:1}" != "/" ]; then
-    KEY_PATH="$ENV_DIR/$KEY_PATH"  # 상대 경로는 .env 파일이 있는 폴더 기준
-fi
+case "$KEY_PATH" in
+    ""|/*|[A-Za-z]:[\\/]*) ;;              # 비어 있음 · 절대 경로 (Linux /... · Windows C:/... C:\...)
+    *) KEY_PATH="$ENV_DIR/$KEY_PATH" ;;     # 상대 경로는 .env 파일이 있는 폴더 기준
+esac
 if [ -n "$KEY_PATH" ] && [ -f "$KEY_PATH" ]; then
     set_k8s_secret google-tts-key "google-tts.json" "$(file_b64 "$KEY_PATH")"
     echo "  키 파일을 google-tts.json 으로 넣었습니다."
