@@ -19,7 +19,8 @@ k8s/
 │   ├── backend-secret.example.yaml  # backend 비밀 값 예시 (복사해서 사용)
 │   └── mysql-secret.example.yaml    # MySQL 계정 예시 (복사해서 사용)
 ├── scripts/
-│   └── create-secrets.ps1      # backend/.env 로 실제 Secret 만들기
+│   ├── create-secrets.ps1      # backend/.env 로 실제 Secret 만들기 (Windows · Mac)
+│   └── create-secrets.sh       # 같은 기능의 bash 버전 (Linux · Jenkins)
 ├── mysql/                      # MySQL 8.0 StatefulSet + Service (PVC 5Gi)
 ├── redis/                      # Redis 7 StatefulSet + Service (PVC 1Gi)
 ├── ingress/
@@ -60,6 +61,7 @@ kubectl apply -f k8s/ingress-controller/traefik.yaml
 # 1) 네임스페이스를 먼저 만들고 backend/.env 로 실제 Secret 만들기 (mysql-secret, backend-secret, google-tts-key)
 kubectl apply -f k8s/namespace.yaml
 powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
+#    (Linux · Jenkins 는 bash k8s/scripts/create-secrets.sh 를 씁니다. 아래 "Secret 만들기 스크립트" 참고)
 
 # 2) 임시 앱을 띄운 적이 있으면 먼저 지우기 (selector 가 달라 실제 Deployment 적용이 막힙니다)
 kubectl -n dearvoice delete deployment,service -l dearvoice/dummy=true
@@ -101,15 +103,33 @@ curl.exe -s -o NUL -w "%{http_code}" http://localhost/admin/login/     # 200
 - 토큰으로 `/api/auth/me/`, `/api/letters/list/`, `/skyvoice/letters/list/` → 200
 - `/health/` 는 Ingress 규칙에 없어서 밖에서 부르면 프론트 화면이 나옵니다. backend 상태는 `kubectl get pods` 로 봅니다.
 
-### Secret 만들기 스크립트 (`scripts/create-secrets.ps1`)
+### Secret 만들기 스크립트 (`scripts/create-secrets.ps1` · `scripts/create-secrets.sh`)
 
 `backend/.env` 를 읽어서 Secret 3개를 만듭니다. 비밀 값은 화면에 출력하지 않고 파일로도 남기지 않습니다.
+두 스크립트는 똑같이 동작합니다. 실행 환경에 맞는 것을 고르면 됩니다.
+
+```bash
+# Windows (PowerShell)
+powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
+
+# Mac (PowerShell 설치 후 실행)
+brew install --cask powershell
+pwsh -File k8s/scripts/create-secrets.ps1
+
+# Linux · Jenkins (bash)
+bash k8s/scripts/create-secrets.sh
+
+# .env 위치를 직접 지정 (Jenkins 는 Credentials 의 Secret file 경로를 넘깁니다)
+bash k8s/scripts/create-secrets.sh -EnvFile "$BACKEND_ENV_FILE"
+```
+
+- 옵션은 두 스크립트가 같습니다. `-EnvFile` (기본 `backend/.env`) · `-Namespace` (기본 `dearvoice`) · `-MysqlUser` (기본 `dearvoice_dev`)
 
 | Secret | 내용 |
 | --- | --- |
 | `mysql-secret` | MySQL 계정. **이미 있으면 그대로 둡니다.** 없으면 비밀번호를 무작위로 만듭니다. |
 | `backend-secret` | `.env` 의 비밀 값 + `mysql-secret` 의 DB 계정 (`DB_USER`, `DB_PASSWORD`) |
-| `google-tts-key` | `.env` 의 `GOOGLE_APPLICATION_CREDENTIALS` 경로에 있는 키 파일 |
+| `google-tts-key` | `.env` 의 `GOOGLE_APPLICATION_CREDENTIALS` 경로에 있는 키 파일. 상대 경로면 `.env` 가 있는 폴더(`backend/`) 기준으로 찾습니다. |
 
 - `.env` 의 `DB_USER` / `DB_PASSWORD` 는 내 PC 의 MySQL 용이라 쓰지 않습니다.
   클러스터 안 MySQL 계정은 `mysql-secret` 이 기준입니다.

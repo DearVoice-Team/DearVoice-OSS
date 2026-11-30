@@ -7,6 +7,7 @@
     - mysql-secret   : MySQL 계정. 이미 있으면 그대로 둡니다. 없으면 비밀번호를 무작위로 만듭니다.
     - backend-secret : backend 비밀 값. .env 에서 읽고, DB_USER / DB_PASSWORD 는 mysql-secret 에서 가져옵니다.
     - google-tts-key : .env 의 GOOGLE_APPLICATION_CREDENTIALS 경로에 있는 키 파일.
+                     상대 경로면 .env 파일이 있는 폴더 기준으로 찾습니다.
 
   - 비밀 값은 화면에 출력하지 않고, 파일로도 저장하지 않습니다. (kubectl 에 바로 전달)
   - 다시 실행해도 안전합니다. .env 값이 바뀌었으면 Secret 만 새 값으로 바뀝니다.
@@ -168,6 +169,10 @@ if ($placeholders.Count -gt 0) { Write-Warn "예시 값 그대로인 키 (해당
 # ---------------------------------------------------------------- google-tts-key
 Write-Step "google-tts-key"
 $keyPath = $envValues["GOOGLE_APPLICATION_CREDENTIALS"]
+if ($keyPath -and -not [IO.Path]::IsPathRooted($keyPath)) {
+    # 상대 경로는 .env 파일이 있는 폴더 기준
+    $keyPath = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $EnvFile).Path) $keyPath
+}
 if ($keyPath -and (Test-Path -LiteralPath $keyPath -PathType Leaf)) {
     $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $keyPath).Path)
     Set-K8sSecret "google-tts-key" @{ "google-tts.json" = [Convert]::ToBase64String($bytes) }
