@@ -227,7 +227,7 @@ gcloud compute addresses describe dearvoice-ip --region asia-northeast3 --format
 
 # 0) Traefik 설치 후 고정 IP(dearvoice-ip · 34.22.72.212) 연결
 kubectl apply -f k8s/ingress-controller/traefik.yaml
-kubectl -n traefik patch svc traefik -p '{"spec":{"loadBalancerIP":"34.22.72.212"}}'
+kubectl -n traefik patch svc traefik -p 'spec: {loadBalancerIP: 34.22.72.212}'
 kubectl -n traefik get svc traefik   # EXTERNAL-IP 가 34.22.72.212 인지 확인
 
 # 1) 고정 IP 를 새로 만들었다면 k8s-gke/kustomization.yaml 의 IP 두 곳과 위 IP 를 바꿉니다.
