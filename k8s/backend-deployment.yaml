@@ -75,23 +75,7 @@ spec:
       volumes:
         - name: google-tts-key
           secret:
-      volumes:
-        - name: google-tts-key
-          secret:
-      volumes:
-        - name: google-tts-key
-          secret:
-      volumes:
-        - name: google-tts-key
-          secret:
-      volumes:
-        - name: google-tts-key
-          secret:
             secretName: google-tts-key
-            optional: ture
-            optional: ture
-            optional: ture
-            optional: ture
             optional: true
             items:
               - key: google-tts.json

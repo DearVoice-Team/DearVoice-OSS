@@ -32,8 +32,6 @@ spec:
             - -l
             - info
             - --concurrency=2
-            - --concurrency=2
-            - --concurrency=2
 
           envFrom:
             - configMapRef:
