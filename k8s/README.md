@@ -259,10 +259,10 @@ bash k8s/scripts/create-secrets.sh -EnvFile "$ENV_FILE"   # PR #63 bash 버전
 kubectl -n dearvoice delete job backend-migrate --ignore-not-found   # Job 은 이미지가 바뀌면 수정이 안 돼서 지우고 다시 만듭니다
 kubectl apply -k k8s-gke
 # backend 이미지는 celery-worker · celery-beat 도 같이 씁니다
-kubectl -n dearvoice set image deployment/backend backend=dearvoice/dearvoice-backend:build-<commit7>
-kubectl -n dearvoice set image deployment/celery-worker celery-worker=dearvoice/dearvoice-backend:build-<commit7>
-kubectl -n dearvoice set image deployment/celery-beat celery-beat=dearvoice/dearvoice-backend:build-<commit7>
-kubectl -n dearvoice set image deployment/frontend frontend=dearvoice/dearvoice-frontend:build-<commit7>
+kubectl -n dearvoice set image deployment/backend backend=dearvoice/dearvoice-backend:${IMAGE_TAG}
+kubectl -n dearvoice set image deployment/celery-worker celery-worker=dearvoice/dearvoice-backend:${IMAGE_TAG}
+kubectl -n dearvoice set image deployment/celery-beat celery-beat=dearvoice/dearvoice-backend:${IMAGE_TAG}
+kubectl -n dearvoice set image deployment/frontend frontend=dearvoice/dearvoice-frontend:${IMAGE_TAG}
 kubectl -n dearvoice rollout status deployment/backend
 ```
 
