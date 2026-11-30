@@ -9,6 +9,11 @@
 k8s/
 ├── kustomization.yaml          # kubectl apply -k k8s 로 한 번에 적용
 ├── namespace.yaml              # dearvoice 네임스페이스
+├── backend-deployment.yaml     # Django(gunicorn) + Service(backend-service.yaml)
+├── backend-migrate-job.yaml    # DB 마이그레이션 Job (배포 때 한 번 실행)
+├── frontend-deployment.yaml    # nginx + React 빌드 + Service(frontend-service.yaml)
+├── celery-worker-deployment.yaml
+├── celery-beat-deployment.yaml
 ├── config/
 │   ├── backend-configmap.yaml       # 비밀이 아닌 backend 설정
 │   ├── backend-secret.example.yaml  # backend 비밀 값 예시 (복사해서 사용)
@@ -45,22 +50,56 @@ k8s/
 
 ## 배포 순서
 
+이미지는 Jenkins 가 develop·main merge 때 Docker Hub 에 올린 `dearvoice/dearvoice-backend:latest`,
+`dearvoice/dearvoice-frontend:latest` 를 씁니다.
+
 ```powershell
 # 0) Ingress Controller(Traefik) 설치 (클러스터마다 처음 한 번만)
 kubectl apply -f k8s/ingress-controller/traefik.yaml
 
-# 1) 네임스페이스, ConfigMap, MySQL, Redis, Ingress 적용
-kubectl apply -k k8s
-
-# 2) backend/.env 로 실제 Secret 만들기 (mysql-secret, backend-secret, google-tts-key)
+# 1) 네임스페이스를 먼저 만들고 backend/.env 로 실제 Secret 만들기 (mysql-secret, backend-secret, google-tts-key)
+kubectl apply -f k8s/namespace.yaml
 powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
 
-# 3) 상태 확인 (mysql-0, redis-0 이 Running, READY 1/1 이면 성공)
-kubectl -n dearvoice get pods,pvc,svc
+# 2) 임시 앱을 띄운 적이 있으면 먼저 지우기 (selector 가 달라 실제 Deployment 적용이 막힙니다)
+kubectl -n dearvoice delete deployment,service -l dearvoice/dummy=true
+
+# 3) 미리 확인 후 전체 적용 (MySQL, Redis, backend, frontend, Celery, migrate Job, Ingress)
+kubectl apply -k k8s --dry-run=server
+kubectl apply -k k8s
+
+# 4) 마이그레이션 Job 완료 기다리기 (MySQL 이 뜨기 전 1~2번 실패한 뒤 성공하는 것은 정상)
+kubectl -n dearvoice wait --for=condition=complete job/backend-migrate --timeout=180s
+
+# 5) 상태 확인 (모든 파드가 Running, READY 1/1 이면 성공)
+kubectl -n dearvoice get pods,jobs,pvc,svc
 ```
 
-> Secret 을 1번보다 늦게 만들면 MySQL 파드가 처음에 `CreateContainerConfigError` 로 기다립니다.
-> Secret 을 만들면 자동으로 다시 시작되니 걱정하지 않아도 됩니다.
+> Secret 은 `kubectl apply -k k8s` 보다 먼저 만듭니다. 늦게 만들면 파드가 `CreateContainerConfigError` 로 기다리고
+> migrate Job 은 재시도 횟수(6번)를 다 써서 실패할 수 있습니다.
+
+### migrate Job 다시 실행하기
+
+완료된 Job 은 같은 YAML 을 다시 apply 해도 다시 실행되지 않습니다.
+새 마이그레이션이 생겼거나 이미지를 바꿨으면 Job 을 지우고 다시 적용합니다.
+
+```powershell
+kubectl -n dearvoice delete job backend-migrate
+kubectl apply -k k8s
+```
+
+### 실제 앱 동작 확인
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}" http://localhost/                 # 200 (프론트 화면)
+curl.exe -s -o NUL -w "%{http_code}" http://localhost/api/auth/me/     # 401 (토큰 없음)
+curl.exe -s -o NUL -w "%{http_code}" http://localhost/admin/login/     # 200
+```
+
+- 회원가입 `POST /api/auth/signup/` (`user_id`, `email`, `password`, `nickname`) → 201
+- 로그인 `POST /api/auth/login/` (`user_id`, `password`) → 200, access 토큰 발급
+- 토큰으로 `/api/auth/me/`, `/api/letters/list/`, `/skyvoice/letters/list/` → 200
+- `/health/` 는 Ingress 규칙에 없어서 밖에서 부르면 프론트 화면이 나옵니다. backend 상태는 `kubectl get pods` 로 봅니다.
 
 ### Secret 만들기 스크립트 (`scripts/create-secrets.ps1`)
 
@@ -158,6 +197,7 @@ curl.exe http://localhost/skyvoice/   # Name: dummy-backend
 curl.exe http://localhost/admin/      # Name: dummy-backend
 
 # 실제 Deployment 를 배포하기 전에 꼭 지웁니다. (같은 이름이라 겹칩니다)
+# 실제 앱을 이미 apply 한 뒤라면 이 명령 대신 배포 순서 2) 의 라벨 삭제 명령을 씁니다.
 kubectl delete -f k8s/examples/dummy-apps.yaml
 ```
 
