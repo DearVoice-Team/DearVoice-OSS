@@ -248,8 +248,8 @@ kubectl -n dearvoice get pods,jobs,pvc,svc
 ### Jenkins CD 연결 (우진 · 윤서)
 
 - Jenkins VM `dearvoice-jenkins` 는 같은 프로젝트 · 같은 존에 있어서 키 파일 없이 VM 서비스 계정으로 접속합니다.
-  - VM 서비스 계정에 `Kubernetes Engine Developer` (`roles/container.developer`) 권한 부여 (프로젝트 소유자)
-  - VM 액세스 범위가 `cloud-platform` 인지 확인 (아니면 VM 을 멈춘 뒤 변경)
+- Jenkins VM 은 Compute Engine 기본 서비스 계정 (프로젝트 편집자 · `cloud-platform` 범위) 을 써서 추가 권한 설정 없이 배포할 수 있습니다.
+- 편집자 권한으로는 ClusterRole 을 만들 수 없어서 Traefik 설치는 Jenkins 가 아니라 직접 합니다. (클러스터마다 한 번)
 - Jenkins 이미지에 `kubectl` 과 `gke-gcloud-auth-plugin` 이 필요합니다. (google-cloud-cli 패키지)
 - 배포 단계 예시
 
