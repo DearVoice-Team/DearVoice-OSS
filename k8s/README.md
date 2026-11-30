@@ -201,6 +201,86 @@ curl.exe http://localhost/admin/      # Name: dummy-backend
 kubectl delete -f k8s/examples/dummy-apps.yaml
 ```
 
+## GKE 배포 (GCP)
+
+클러스터는 GCP 프로젝트 `opensource-510410` 의 `asia-northeast3-a` 에 있는 `dearvoice` 입니다. (e2-standard-2 노드 1대)
+GKE 전용 값은 저장소 최상위 `k8s-gke/kustomization.yaml` 에서 덮어씁니다. (`k8s/` 안에 두면 kustomize 순환 참조 오류가 납니다)
+
+- ConfigMap `ALLOWED_HOSTS` · `FRONTEND_BASE_URL` 을 Traefik 외부 IP 로 변경
+- 노드 1대에 모두 올라가도록 backend · celery-worker · mysql · migrate Job 의 CPU 요청만 100m 으로 낮춤
+
+```powershell
+# 처음 한 번: gcloud 설치 · 로그인 · GKE 플러그인
+winget install --id Google.CloudSDK -e
+gcloud auth login
+gcloud config set project opensource-510410
+gcloud components install gke-gcloud-auth-plugin
+
+# 클러스터 만들기 (이미 있으면 건너뜁니다) · 접속 정보 받기
+gcloud container clusters create dearvoice --zone asia-northeast3-a --machine-type e2-standard-2 --num-nodes 1 --disk-size 30 --release-channel regular
+gcloud container clusters get-credentials dearvoice --zone asia-northeast3-a
+kubectl config current-context   # gke_opensource-510410_asia-northeast3-a_dearvoice 인지 꼭 확인
+
+# 고정 IP 만들기 (이미 있으면 건너뜁니다)
+gcloud compute addresses create dearvoice-ip --region asia-northeast3
+gcloud compute addresses describe dearvoice-ip --region asia-northeast3 --format="value(address)"
+
+# 0) Traefik 설치 후 고정 IP(dearvoice-ip · 34.22.72.212) 연결
+kubectl apply -f k8s/ingress-controller/traefik.yaml
+kubectl -n traefik patch svc traefik -p '{"spec":{"loadBalancerIP":"34.22.72.212"}}'
+kubectl -n traefik get svc traefik   # EXTERNAL-IP 가 34.22.72.212 인지 확인
+
+# 1) 고정 IP 를 새로 만들었다면 k8s-gke/kustomization.yaml 의 IP 두 곳과 위 IP 를 바꿉니다.
+
+# 2) Secret 만들기 (로컬과 같음)
+kubectl apply -f k8s/namespace.yaml
+powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
+
+# 3) 적용 · 확인
+kubectl apply -k k8s-gke
+kubectl -n dearvoice wait --for=condition=complete job/backend-migrate --timeout=300s
+kubectl -n dearvoice get pods,jobs,pvc,svc
+```
+
+접속 주소는 `http://<외부 IP>` 입니다. HTTP 라서 시험용 계정만 씁니다.
+로컬로 돌아갈 때는 `kubectl config use-context docker-desktop` 을 실행합니다.
+
+### Jenkins CD 연결 (우진 · 윤서)
+
+- Jenkins VM `dearvoice-jenkins` 는 같은 프로젝트 · 같은 존에 있어서 키 파일 없이 VM 서비스 계정으로 접속합니다.
+  - VM 서비스 계정에 `Kubernetes Engine Developer` (`roles/container.developer`) 권한 부여 (프로젝트 소유자)
+  - VM 액세스 범위가 `cloud-platform` 인지 확인 (아니면 VM 을 멈춘 뒤 변경)
+- Jenkins 이미지에 `kubectl` 과 `gke-gcloud-auth-plugin` 이 필요합니다. (google-cloud-cli 패키지)
+- 배포 단계 예시
+
+```bash
+gcloud container clusters get-credentials dearvoice --zone asia-northeast3-a --project opensource-510410
+bash k8s/scripts/create-secrets.sh -EnvFile "$ENV_FILE"   # PR #63 bash 버전
+kubectl -n dearvoice delete job backend-migrate --ignore-not-found   # Job 은 이미지가 바뀌면 수정이 안 돼서 지우고 다시 만듭니다
+kubectl apply -k k8s-gke
+# backend 이미지는 celery-worker · celery-beat 도 같이 씁니다
+kubectl -n dearvoice set image deployment/backend backend=dearvoice/dearvoice-backend:build-<commit7>
+kubectl -n dearvoice set image deployment/celery-worker celery-worker=dearvoice/dearvoice-backend:build-<commit7>
+kubectl -n dearvoice set image deployment/celery-beat celery-beat=dearvoice/dearvoice-backend:build-<commit7>
+kubectl -n dearvoice set image deployment/frontend frontend=dearvoice/dearvoice-frontend:build-<commit7>
+kubectl -n dearvoice rollout status deployment/backend
+```
+
+### 비용 줄이기
+
+```powershell
+# 안 쓸 때: 노드 0대 (사이트는 멈추고 디스크 데이터와 고정 IP 는 남음)
+gcloud container clusters resize dearvoice --node-pool default-pool --num-nodes 0 --zone asia-northeast3-a
+
+# 다시 쓸 때: 노드 1대
+gcloud container clusters resize dearvoice --node-pool default-pool --num-nodes 1 --zone asia-northeast3-a
+
+# 프로젝트 종료 후: 클러스터 삭제 · 고정 IP 삭제 · 남은 디스크 확인 후 삭제
+gcloud container clusters delete dearvoice --zone asia-northeast3-a
+gcloud compute addresses delete dearvoice-ip --region asia-northeast3
+gcloud compute disks list
+```
+
 ## 정리(삭제)
 
 ```powershell
