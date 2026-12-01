@@ -27,7 +27,7 @@ GitHub 협업 규칙 · Docker · Jenkins CI · Kubernetes 배포 환경을 새�
 | Data | MySQL 8.0, Redis 7, AWS S3 |
 | 외부 API | OpenAI, NAVER CLOVA Speech(STT), Google Cloud TTS, Gmail SMTP |
 | Test | Django TestCase · DRF APITestCase, Vitest · React Testing Library |
-| DevOps | Git/GitHub, Docker, Docker Compose, Docker Hub, Jenkins, Kubernetes (Traefik Ingress) |
+| DevOps | Git/GitHub, Docker, Docker Compose, Docker Hub, Jenkins, Kubernetes (Traefik Ingress, Kustomize), GCP (GKE) |
 
 ## 아키텍처
 
@@ -54,6 +54,7 @@ DearVoice-OSS/
 │   ├── common/             #   S3 유틸, 테스트용 데이터 생성 함수
 │   └── docker-compose.yml  #   mysql, redis, backend, celery
 ├── k8s/                    # Kubernetes 매니페스트 (자세한 내용은 k8s/README.md)
+├── k8s-gke/                # GKE 배포용 설정 (k8s/ 를 그대로 쓰고 IP·리소스만 덮어씀)
 ├── docker-compose.yml      # 전체 스택 (frontend + backend compose include)
 ├── Jenkinsfile             # Jenkins CI 파이프라인
 ├── CONTRIBUTING.md         # 브랜치 / 커밋 / PR 규칙
@@ -106,8 +107,14 @@ npm run dev        # http://localhost:5173
 
 ### 4. Kubernetes
 
-[`k8s/README.md`](k8s/README.md)를 참고하세요.
-현재 MySQL · Redis · Ingress까지 구성되어 있고, backend / frontend Deployment는 CD 단계에서 추가할 예정입니다.
+MySQL · Redis · backend · frontend · Celery(worker, beat) · DB 마이그레이션 Job · Ingress가 모두 구성되어 있습니다.
+
+```bash
+kubectl apply -k k8s        # 로컬 클러스터 (Docker Desktop Kubernetes)
+kubectl apply -k k8s-gke    # GKE (GCP)
+```
+
+Secret 생성, Traefik 설치 등 배포 전 준비 과정은 [`k8s/README.md`](k8s/README.md)에 정리되어 있습니다.
 
 ---
 
@@ -141,6 +148,8 @@ npm run test:coverage    # 커버리지 보고서
 | Test frontend | Vitest 테스트 실행 + JUnit 리포트 |
 | Build images | frontend / backend Docker 이미지 빌드 |
 | Push images | `develop` / `main` 머지 시에만 Docker Hub push |
+
+> GKE 자동 배포(CD)는 Jenkins 연결 작업 중입니다.
 
 ---
 
