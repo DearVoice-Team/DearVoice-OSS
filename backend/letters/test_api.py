@@ -136,6 +136,21 @@ class LetterReadTest(APITestCase):
         self.assertEqual(res.json()["sender"]["display_id"], "alice")
         self.assertEqual(res.json()["recipients"][0]["email"], self.bob.email)
 
+    def test_unrelated_user_cannot_read_detail(self):
+        self.client.force_authenticate(make_user("mallory"))
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_sender_can_read_detail(self):
+        self.client.force_authenticate(self.alice)
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+    def test_user_recipient_can_read_detail(self):
+        self.client.force_authenticate(self.carol)
+        res = self.client.get(reverse("letter-detail", args=[self.to_carol.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
     def test_public_share_link_without_login(self):
         res = self.client.get(reverse("public-letter-detail", args=[self.to_bob.id]))
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -144,6 +159,22 @@ class LetterReadTest(APITestCase):
     def test_public_share_link_unknown_id(self):
         res = self.client.get(reverse("public-letter-detail", args=["00000000-0000-0000-0000-000000000000"]))
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+
+    def test_unrelated_user_cannot_read_detail(self):
+        self.client.force_authenticate(make_user("mallory"))
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_sender_can_read_detail(self):
+        self.client.force_authenticate(self.alice)
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+    def test_user_recipient_can_read_detail(self):
+        self.client.force_authenticate(self.carol)
+        res = self.client.get(reverse("letter-detail", args=[self.to_carol.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
 
 
 class LetterTranscriptUpdateTest(APITestCase):
