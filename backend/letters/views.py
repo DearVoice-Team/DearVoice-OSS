@@ -60,6 +60,7 @@ class LetterCreateView(APIView):
 # S3 업로드용 API
 class S3UploadView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope= 'upload'
 
     def post(self, request):
         file_obj = request.FILES.get('file')

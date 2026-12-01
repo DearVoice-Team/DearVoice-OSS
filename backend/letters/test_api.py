@@ -18,6 +18,11 @@ from common.factories import bucket_url, make_user
 from letters.models import Letter, LetterRecipient
 from letters.tasks import send_letter_task, send_scheduled_letters
 
+from django.core.cache import cache
+from rest_framework.throttling import SimpleRateThrottle
+
+
+
 AUDIO_URL = bucket_url("uploads/sample.webm")
 
 
@@ -223,6 +228,26 @@ class S3UploadTest(APITestCase):
         self.assertTrue(key.startswith("uploads/") and key.endswith(".webm"))
         self.assertEqual(res.json()["url"], bucket_url(key))
 
+class UploadThrottleTest(APITestCase):
+    url = reverse("letter-upload")
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch.object(
+            SimpleRateThrottle, "THROTTLE_RATES",
+            {"anon": "1000/min", "user": "1000/min", "login": "1000/min", "upload": "2/min"},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client.force_authenticate(make_user("alice"))
+
+    def test_upload_is_blocked_after_limit(self):
+        for _ in range(2):
+            res = self.client.post(self.url, {}, format="multipart")
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)  # 파일 없음(제한 이내)
+        res = self.client.post(self.url, {}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
 class TranscribeViewTest(APITestCase):
     url = reverse("letter-transcribe")
