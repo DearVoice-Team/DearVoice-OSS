@@ -4,8 +4,12 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
+from django.core.cache import cache
+from rest_framework.throttling import SimpleRateThrottle
 
 from common.factories import DEFAULT_PASSWORD, make_user
+
+THROTTLE_RATES = {"anon": "1000/min", "user": "1000/min", "login": "3/min", "upload": "2/min"}
 
 User = get_user_model()
 
@@ -192,3 +196,21 @@ class GoogleLoginTest(APITestCase):
         mock_verify.return_value = {"sub": "42"}
         res = self.client.post(self.url, {"id_token": "valid"})
         self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+
+class LoginThrottleTest(APITestCase):
+    url = reverse("token_obtain_pair")
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch.object(SimpleRateThrottle, "THROTTLE_RATES", THROTTLE_RATES)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        make_user("alice")
+
+    def test_login_is_blocked_after_limit(self):
+        for _ in range(3):
+            res = self.client.post(self.url, {"user_id": "alice", "password": "wrong"}, format="json")
+            self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
+        res = self.client.post(self.url, {"user_id": "alice", "password": "wrong"}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)

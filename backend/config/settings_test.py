@@ -52,3 +52,12 @@ FRONTEND_BASE_URL = "http://testserver-frontend"
 # 이 폴더에 JUnit XML 리포트가 만들어진다.
 TEST_OUTPUT_DIR = os.getenv("TEST_OUTPUT_DIR", "test-reports")
 TEST_OUTPUT_FILE_NAME = "backend-junit.xml"
+
+#다른 테스트가 제한에 걸리지 않게 조치
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "100000/min", "user": "100000/min",
+        "login": "100000/min", "upload": "100000/min",
+    },
+}

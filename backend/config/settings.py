@@ -183,6 +183,19 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/min',
+        'user': '300/min',
+        'login': '5/min',    # 로그인 무차별 대입 방지
+        'upload': '10/min',  # S3 업로드 남용 방지
+    },
+    # nginx 1단 뒤에서 실제 클라이언트 IP로 집계 (K8s Ingress 등 프록시가 늘면 값 조정)
+    'NUM_PROXIES': int(os.getenv('THROTTLE_NUM_PROXIES', '1')),
 }
 
 # [OSS] 원본의 localhost 값을 기본값으로 유지하고 환경변수로 재정의 가능하게 함

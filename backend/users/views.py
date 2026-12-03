@@ -109,3 +109,8 @@ def me_view(request):
         'is_social_login': user.is_social_login,
         'is_new_user': user.is_new_user,
     })
+
+from rest_framework_simplejwt.views import TokenObtainPairView
+
+class LoginView(TokenObtainPairView):
+    throttle_scope = 'login'

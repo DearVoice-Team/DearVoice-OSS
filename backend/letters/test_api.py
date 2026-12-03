@@ -18,6 +18,11 @@ from common.factories import bucket_url, make_user
 from letters.models import Letter, LetterRecipient
 from letters.tasks import send_letter_task, send_scheduled_letters
 
+from django.core.cache import cache
+from rest_framework.throttling import SimpleRateThrottle
+
+
+
 AUDIO_URL = bucket_url("uploads/sample.webm")
 
 
@@ -136,6 +141,21 @@ class LetterReadTest(APITestCase):
         self.assertEqual(res.json()["sender"]["display_id"], "alice")
         self.assertEqual(res.json()["recipients"][0]["email"], self.bob.email)
 
+    def test_unrelated_user_cannot_read_detail(self):
+        self.client.force_authenticate(make_user("mallory"))
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_sender_can_read_detail(self):
+        self.client.force_authenticate(self.alice)
+        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
+    def test_user_recipient_can_read_detail(self):
+        self.client.force_authenticate(self.carol)
+        res = self.client.get(reverse("letter-detail", args=[self.to_carol.id]))
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+
     def test_public_share_link_without_login(self):
         res = self.client.get(reverse("public-letter-detail", args=[self.to_bob.id]))
         self.assertEqual(res.status_code, status.HTTP_200_OK)
@@ -192,6 +212,26 @@ class S3UploadTest(APITestCase):
         self.assertTrue(key.startswith("uploads/") and key.endswith(".webm"))
         self.assertEqual(res.json()["url"], bucket_url(key))
 
+class UploadThrottleTest(APITestCase):
+    url = reverse("letter-upload")
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch.object(
+            SimpleRateThrottle, "THROTTLE_RATES",
+            {"anon": "1000/min", "user": "1000/min", "login": "1000/min", "upload": "2/min"},
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client.force_authenticate(make_user("alice"))
+
+    def test_upload_is_blocked_after_limit(self):
+        for _ in range(2):
+            res = self.client.post(self.url, {}, format="multipart")
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)  # 파일 없음(제한 이내)
+        res = self.client.post(self.url, {}, format="multipart")
+        self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
 class TranscribeViewTest(APITestCase):
     url = reverse("letter-transcribe")
