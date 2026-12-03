@@ -277,19 +277,25 @@ kubectl -n dearvoice get pods,jobs,pvc,svc
 - Jenkins VM 은 Compute Engine 기본 서비스 계정 (프로젝트 편집자 · `cloud-platform` 범위) 을 써서 추가 권한 설정 없이 배포할 수 있습니다.
 - 편집자 권한으로는 ClusterRole 을 만들 수 없어서 Traefik 설치는 Jenkins 가 아니라 직접 합니다. (클러스터마다 한 번)
 - Jenkins 이미지에 `kubectl` 과 `gke-gcloud-auth-plugin` 이 필요합니다. (google-cloud-cli 패키지)
-- 배포 단계 예시
+- 배포 순서는 `Jenkinsfile` 의 `Deploy to GKE` 단계에 있습니다.
+  `kubectl kustomize k8s-gke` 로 만든 매니페스트의 `latest` 이미지를 이번 빌드 태그(`빌드번호-커밋`)로 바꾼 뒤
+  migrate Job 을 먼저 끝내고 나머지를 적용합니다.
 
-```bash
-gcloud container clusters get-credentials dearvoice --zone asia-northeast3-a --project opensource-510410
-bash k8s/scripts/create-secrets.sh -EnvFile "$ENV_FILE"   # PR #63 bash 버전
-kubectl -n dearvoice delete job backend-migrate --ignore-not-found   # Job 은 이미지가 바뀌면 수정이 안 돼서 지우고 다시 만듭니다
-kubectl apply -k k8s-gke
-# backend 이미지는 celery-worker · celery-beat 도 같이 씁니다
-kubectl -n dearvoice set image deployment/backend backend=dearvoice/dearvoice-backend:${IMAGE_TAG}
-kubectl -n dearvoice set image deployment/celery-worker celery-worker=dearvoice/dearvoice-backend:${IMAGE_TAG}
-kubectl -n dearvoice set image deployment/celery-beat celery-beat=dearvoice/dearvoice-backend:${IMAGE_TAG}
-kubectl -n dearvoice set image deployment/frontend frontend=dearvoice/dearvoice-frontend:${IMAGE_TAG}
-kubectl -n dearvoice rollout status deployment/backend
+### Jenkins 배포 후 직접 적용할 때
+
+`kubectl apply -k k8s-gke` 전체를 다시 적용하면 안 됩니다.
+backend · celery-worker · celery-beat · frontend 이미지가 Jenkins 태그에서 `latest` 로 되돌아가고 migrate Job 은 수정할 수 없다는 오류가 납니다.
+
+인프라(Namespace · ConfigMap · Ingress · MySQL · Redis)에는 `app.kubernetes.io/part-of: dearvoice` 라벨이 있고 앱 Deployment · Service · Job 에는 없습니다.
+라벨로 골라서 인프라만 적용합니다. 앱 변경은 develop 에 merge 해서 Jenkins 가 배포하게 합니다.
+
+```powershell
+# 바뀌는 것 미리 보기 → 적용
+kubectl diff -k k8s-gke -l app.kubernetes.io/part-of=dearvoice
+kubectl apply -k k8s-gke -l app.kubernetes.io/part-of=dearvoice
+
+# 일부만 적용할 때 (예: MySQL · Redis)
+kubectl apply -k k8s-gke -l "app.kubernetes.io/name in (mysql,redis)"
 ```
 
 ### 비용 줄이기
