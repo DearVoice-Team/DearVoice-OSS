@@ -116,6 +116,7 @@ metadata:
     app.kubernetes.io/name: traefik
 spec:
   type: LoadBalancer
+  externalTrafficPolicy: Local
   selector:
     app.kubernetes.io/name: traefik
   ports:

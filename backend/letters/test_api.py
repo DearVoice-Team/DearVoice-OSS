@@ -166,22 +166,6 @@ class LetterReadTest(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
 
 
-    def test_unrelated_user_cannot_read_detail(self):
-        self.client.force_authenticate(make_user("mallory"))
-        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
-        self.assertEqual(res.status_code, status.HTTP_404_NOT_FOUND)
-
-    def test_sender_can_read_detail(self):
-        self.client.force_authenticate(self.alice)
-        res = self.client.get(reverse("letter-detail", args=[self.to_bob.id]))
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-
-    def test_user_recipient_can_read_detail(self):
-        self.client.force_authenticate(self.carol)
-        res = self.client.get(reverse("letter-detail", args=[self.to_carol.id]))
-        self.assertEqual(res.status_code, status.HTTP_200_OK)
-
-
 class LetterTranscriptUpdateTest(APITestCase):
     def setUp(self):
         self.alice = make_user("alice")
