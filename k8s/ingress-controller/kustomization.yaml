@@ -1,0 +1,6 @@
+# k8s-gke/traefik 에서 이 Traefik 설정을 불러와 GKE 용으로 덮어쓸 수 있도록 둡니다.
+# 로컬은 지금처럼 kubectl apply -f k8s/ingress-controller/traefik.yaml 로 적용해도 됩니다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - traefik.yaml

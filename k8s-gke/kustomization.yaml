@@ -7,17 +7,41 @@ resources:
   - ../k8s
 
 patches:
-  # Traefik 고정 IP(dearvoice-ip) 로 접속하므로 주소 값을 바꿉니다.
+  # 도메인(dearvoice.duckdns.org → 고정 IP dearvoice-ip 34.22.72.212) 으로 접속하므로 주소 값을 바꿉니다.
   - target:
       kind: ConfigMap
       name: backend-config
     patch: |-
       - op: replace
         path: /data/ALLOWED_HOSTS
-        value: "34.22.72.212,backend"
+        value: "dearvoice.duckdns.org,backend"
       - op: replace
         path: /data/FRONTEND_BASE_URL
-        value: "http://34.22.72.212"
+        value: "https://dearvoice.duckdns.org"
+      # Django 관리자(/admin) 로그인 폼이 https 주소에서 CSRF 검사를 통과하도록 허용
+      - op: add
+        path: /data/CSRF_TRUSTED_ORIGINS
+        value: "https://dearvoice.duckdns.org"
+
+  # 도메인 + HTTPS: Traefik 이 Let's Encrypt(le) 로 인증서를 자동 발급합니다.
+  - target:
+      kind: Ingress
+      name: dearvoice
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          traefik.ingress.kubernetes.io/router.entrypoints: websecure
+          traefik.ingress.kubernetes.io/router.tls: "true"
+          traefik.ingress.kubernetes.io/router.tls.certresolver: le
+      - op: add
+        path: /spec/rules/0/host
+        value: dearvoice.duckdns.org
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts:
+              - dearvoice.duckdns.org
 
   # e2-standard-2 노드 1대에 모두 올라가도록 CPU 요청만 낮춥니다. (limit 은 그대로)
   - target:

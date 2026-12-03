@@ -1,0 +1,69 @@
+# GKE 용 Traefik 설정입니다. 기존 k8s/ingress-controller/traefik.yaml 을 그대로 쓰고
+# HTTPS(443) 와 Let's Encrypt 자동 인증서 발급만 추가합니다.
+# 적용: kubectl apply -k k8s-gke/traefik   (클러스터 권한이 필요해 Jenkins 가 아니라 직접 적용)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../k8s/ingress-controller
+  - acme-pvc.yaml
+
+patches:
+  - target:
+      kind: Deployment
+      name: traefik
+    patch: |-
+      # 디스크(RWO)를 한 파드만 쓸 수 있어서, 새 파드를 띄우기 전에 기존 파드를 먼저 내립니다.
+      # (Recreate 로 바꾸면 이미 설치된 Deployment 에 apply 할 때 rollingUpdate 기본값과 충돌해서 이렇게 둡니다)
+      - op: add
+        path: /spec/strategy
+        value:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 0
+            maxUnavailable: 1
+      - op: replace
+        path: /spec/template/spec/containers/0/args
+        value:
+          - --entryPoints.web.address=:80
+          - --entryPoints.websecure.address=:443
+          # http 로 들어오면 https 로 보냅니다. (인증서 발급 확인 요청은 Traefik 이 먼저 처리)
+          - --entryPoints.web.http.redirections.entryPoint.to=websecure
+          - --entryPoints.web.http.redirections.entryPoint.scheme=https
+          - --certificatesresolvers.le.acme.storage=/data/acme.json
+          - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+          - --providers.kubernetesingress
+          - --providers.kubernetesingress.ingressendpoint.publishedservice=traefik/traefik
+          - --ping
+          - --log.level=INFO
+          - --accesslog
+      - op: add
+        path: /spec/template/spec/containers/0/ports/-
+        value:
+          name: websecure
+          containerPort: 443
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts
+        value:
+          - name: acme
+            mountPath: /data
+      - op: add
+        path: /spec/template/spec/volumes
+        value:
+          - name: acme
+            persistentVolumeClaim:
+              claimName: traefik-acme
+  - target:
+      kind: Service
+      name: traefik
+    patch: |-
+      # 고정 IP(dearvoice-ip) 연결
+      - op: add
+        path: /spec/loadBalancerIP
+        value: 34.22.72.212
+      - op: add
+        path: /spec/ports/-
+        value:
+          name: websecure
+          port: 443
+          targetPort: websecure

@@ -245,12 +245,11 @@ kubectl config current-context   # gke_opensource-510410_asia-northeast3-a_dearv
 gcloud compute addresses create dearvoice-ip --region asia-northeast3
 gcloud compute addresses describe dearvoice-ip --region asia-northeast3 --format="value(address)"
 
-# 0) Traefik 설치 후 고정 IP(dearvoice-ip · 34.22.72.212) 연결
-kubectl apply -f k8s/ingress-controller/traefik.yaml
-kubectl -n traefik patch svc traefik -p 'spec: {loadBalancerIP: 34.22.72.212}'
-kubectl -n traefik get svc traefik   # EXTERNAL-IP 가 34.22.72.212 인지 확인
+# 0) Traefik 설치 (고정 IP 34.22.72.212 연결 + HTTPS · Let's Encrypt 자동 발급)
+kubectl apply -k k8s-gke/traefik
+kubectl -n traefik get svc traefik   # EXTERNAL-IP 가 34.22.72.212, PORT 에 80 · 443 이 있는지 확인
 
-# 1) 고정 IP 를 새로 만들었다면 k8s-gke/kustomization.yaml 의 IP 두 곳과 위 IP 를 바꿉니다.
+# 1) 고정 IP 를 새로 만들었다면 k8s-gke/traefik/kustomization.yaml 의 IP 와 DuckDNS 의 IP 를 바꿉니다.
 
 # 2) Secret 만들기 (로컬과 같음)
 kubectl apply -f k8s/namespace.yaml
@@ -262,7 +261,14 @@ kubectl -n dearvoice wait --for=condition=complete job/backend-migrate --timeout
 kubectl -n dearvoice get pods,jobs,pvc,svc
 ```
 
-접속 주소는 `http://<외부 IP>` 입니다. HTTP 라서 시험용 계정만 씁니다.
+접속 주소는 `https://dearvoice.duckdns.org` 입니다. (마이크 녹음은 브라우저가 HTTPS 에서만 허용)
+
+- 도메인: DuckDNS 무료 도메인 `dearvoice.duckdns.org` → 고정 IP `34.22.72.212`
+- 인증서: Traefik 이 Let's Encrypt 에서 자동으로 발급 · 갱신하고 `traefik-acme` 디스크에 저장합니다.
+  처음 접속 전 1~2분 정도 발급 시간이 걸릴 수 있습니다. (`kubectl -n traefik logs deploy/traefik` 로 확인)
+- http 로 접속하면 https 로 자동 이동합니다. IP 주소(`http://34.22.72.212`)로는 접속되지 않습니다.
+- Google 로그인을 쓰려면 Google Cloud 콘솔 OAuth 클라이언트의 승인된 JavaScript 원본에 `https://dearvoice.duckdns.org` 가 있어야 합니다.
+
 로컬로 돌아갈 때는 `kubectl config use-context docker-desktop` 을 실행합니다.
 
 ### Jenkins CD 연결 (우진 · 윤서)
