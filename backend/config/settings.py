@@ -39,6 +39,11 @@ DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 # [OSS] 환경변수로 허용 호스트 지정
 ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
 
+# [OSS] HTTPS 배포: Traefik 이 넘겨주는 X-Forwarded-Proto 로 https 요청인지 판단하고,
+# 관리자(/admin) 로그인 폼의 CSRF 검사에서 허용할 https 주소를 환경변수로 지정
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS")
+
 INSTALLED_APPS = [
     'django.contrib.admin',
     'django.contrib.auth',
