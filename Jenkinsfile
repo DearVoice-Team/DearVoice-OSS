@@ -11,6 +11,12 @@ pipeline {
     FRONTEND_IMAGE = "${DOCKERHUB_USER}/dearvoice-frontend"
     BACKEND_IMAGE = "${DOCKERHUB_USER}/dearvoice-backend"
     VITE_GOOGLE_CLIENT_ID = '528904608748-9hq03fpn83ohs4v6qroojb99nbpor1ql.apps.googleusercontent.com'
+
+    // GKE 접속 정보
+    GCP_PROJECT = 'opensource-510410'
+    GKE_CLUSTER = 'dearvoice'
+    GKE_ZONE = 'asia-northeast3-a'
+    K8S_NAMESPACE = 'dearvoice'
   }
 
   options {
@@ -23,10 +29,15 @@ pipeline {
     stage('Prepare') {
       steps {
         script {
-          // 빌드 번호만 쓰면 브랜치마다 번호가 겹쳐서 커밋 해시를 붙임 (예: 12-a1b2c3d)
-          env.SHORT_COMMIT = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+          // 빌드 번호만 쓰면 브랜치마다 번호가 겹쳐서 커밋 해시를 붙임
+          env.SHORT_COMMIT = sh(
+            script: 'git rev-parse --short=7 HEAD',
+            returnStdout: true
+          ).trim()
+
           env.IMAGE_TAG = "${env.BUILD_NUMBER}-${env.SHORT_COMMIT}"
         }
+
         echo "Branch: ${env.BRANCH_NAME}, Image tag: ${env.IMAGE_TAG}"
       }
     }
@@ -69,7 +80,10 @@ pipeline {
     stage('Build backend image') {
       steps {
         script {
-          backendImage = docker.build("${BACKEND_IMAGE}:${IMAGE_TAG}", "./backend")
+          backendImage = docker.build(
+            "${BACKEND_IMAGE}:${IMAGE_TAG}",
+            "./backend"
+          )
         }
       }
     }
@@ -107,13 +121,112 @@ pipeline {
       }
       steps {
         script {
-          docker.withRegistry('https://registry.hub.docker.com', DOCKERHUB_CREDENTIALS) {
+          docker.withRegistry(
+            'https://registry.hub.docker.com',
+            DOCKERHUB_CREDENTIALS
+          ) {
             frontendImage.push(IMAGE_TAG)
             frontendImage.push('latest')
+
             backendImage.push(IMAGE_TAG)
             backendImage.push('latest')
           }
         }
+      }
+    }
+
+    // GKE 자동 배포 Stage
+    stage('Deploy to GKE') {
+      when {
+        anyOf {
+          branch 'develop'
+          branch 'main'
+        }
+      }
+      steps {
+        sh '''
+          set -e
+
+          echo "Connecting to GKE..."
+
+          gcloud container clusters get-credentials "$GKE_CLUSTER" \
+            --zone "$GKE_ZONE" \
+            --project "$GCP_PROJECT"
+
+          echo "Checking GKE connection..."
+
+          kubectl get nodes
+
+          echo "Preparing versioned Kubernetes manifests..."
+
+          RENDERED_MANIFEST="$(mktemp)"
+          trap 'rm -f "$RENDERED_MANIFEST"' EXIT
+
+          # GKE Overlay 설정을 포함한 전체 Manifest 생성
+          kubectl kustomize k8s-gke > "$RENDERED_MANIFEST"
+
+          # latest 대신 이번 빌드에서 생성한 이미지 태그 적용
+          sed -i \
+            -e "s|image: dearvoice/dearvoice-backend:latest|image: ${BACKEND_IMAGE}:${IMAGE_TAG}|g" \
+            -e "s|image: dearvoice/dearvoice-frontend:latest|image: ${FRONTEND_IMAGE}:${IMAGE_TAG}|g" \
+            "$RENDERED_MANIFEST"
+
+          echo "Checking migration dependencies..."
+
+          kubectl -n "$K8S_NAMESPACE" get configmap backend-config
+          kubectl -n "$K8S_NAMESPACE" get secret backend-secret
+
+          echo "Deleting previous migration job..."
+
+          kubectl -n "$K8S_NAMESPACE" delete job backend-migrate \
+            --ignore-not-found=true
+
+          echo "Applying migration job only..."
+
+          # backend-migrate 라벨이 붙은 Job만 먼저 적용
+          kubectl apply \
+            --selector='app=backend-migrate' \
+            -f "$RENDERED_MANIFEST"
+
+          echo "Waiting for database migration..."
+
+          # Migration이 성공적으로 끝날 때까지 대기
+          kubectl -n "$K8S_NAMESPACE" wait \
+            --for=condition=complete \
+            job/backend-migrate \
+            --timeout=300s
+
+          echo "Database migration completed successfully."
+
+          echo "Applying all Kubernetes resources..."
+
+          # Migration 성공 후 나머지 리소스를 포함한 전체 Manifest 적용
+          kubectl apply -f "$RENDERED_MANIFEST"
+
+          echo "Checking deployment rollout status..."
+
+          kubectl -n "$K8S_NAMESPACE" rollout status \
+            deployment/backend \
+            --timeout=300s
+
+          kubectl -n "$K8S_NAMESPACE" rollout status \
+            deployment/celery-worker \
+            --timeout=300s
+
+          kubectl -n "$K8S_NAMESPACE" rollout status \
+            deployment/celery-beat \
+            --timeout=300s
+
+          kubectl -n "$K8S_NAMESPACE" rollout status \
+            deployment/frontend \
+            --timeout=300s
+
+          echo "Checking final deployment status..."
+
+          kubectl -n "$K8S_NAMESPACE" get deployments,pods,jobs
+
+          echo "GKE deployment completed."
+        '''
       }
     }
   }
