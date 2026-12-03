@@ -259,6 +259,11 @@ powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
 kubectl apply -k k8s-gke
 kubectl -n dearvoice wait --for=condition=complete job/backend-migrate --timeout=300s
 kubectl -n dearvoice get pods,jobs,pvc,svc
+
+# 4) ConfigMap(backend-config) 값을 바꿨다면 backend 계열 파드를 재시작해야 반영됩니다
+#    (환경변수는 파드가 시작될 때만 읽음. latest 이미지도 이때 새로 받음)
+kubectl -n dearvoice rollout restart deployment/backend deployment/celery-worker deployment/celery-beat
+kubectl -n dearvoice rollout status deployment/backend
 ```
 
 접속 주소는 `https://dearvoice.duckdns.org` 입니다. (마이크 녹음은 브라우저가 HTTPS 에서만 허용)
