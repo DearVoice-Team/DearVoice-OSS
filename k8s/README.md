@@ -260,8 +260,8 @@ kubectl apply -k k8s-gke
 kubectl -n dearvoice wait --for=condition=complete job/backend-migrate --timeout=300s
 kubectl -n dearvoice get pods,jobs,pvc,svc
 
-# 4) ConfigMap(backend-config) 값을 바꿨다면 backend 계열 파드를 재시작해야 반영됩니다
-#    (환경변수는 파드가 시작될 때만 읽음. latest 이미지도 이때 새로 받음)
+# 4) 이미지 변경 없이 ConfigMap(backend-config) 값만 바꿨다면 backend 계열 파드를 재시작해야 반영됩니다
+#    (환경변수는 파드가 시작될 때만 읽음. Jenkins CD 배포는 이미지 태그가 바뀌어 파드가 새로 뜨므로 자동 반영)
 kubectl -n dearvoice rollout restart deployment/backend deployment/celery-worker deployment/celery-beat
 kubectl -n dearvoice rollout status deployment/backend
 ```
