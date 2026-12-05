@@ -4,7 +4,9 @@
 > 2026학년도 2학기 오픈소스소프트웨어 2팀 프로젝트
 
 기존 프로젝트인 **DearVoice**를 하나의 저장소로 합치고,
-GitHub 협업 규칙 · Docker · Jenkins CI · Kubernetes 배포 환경을 새로 구축한 프로젝트입니다.
+GitHub 협업 규칙 · Docker · Jenkins CI/CD · Kubernetes(GKE) 배포 환경을 새로 구축한 프로젝트입니다.
+
+**배포 주소:** https://dearvoice.duckdns.org
 
 ---
 
@@ -32,7 +34,7 @@ GitHub 협업 규칙 · Docker · Jenkins CI · Kubernetes 배포 환경을 새�
 ## 아키텍처
 
 ```
-브라우저 ──▶ Ingress (Traefik)
+브라우저 ──▶ Ingress (Traefik · HTTPS / Let's Encrypt)
               ├─ /api, /skyvoice, /admin ─▶ backend (Django + gunicorn :8000)
               │                                ├─ MySQL
               │                                ├─ Redis ◀── celery-worker / celery-beat (예약 발송, AI 답장)
@@ -54,9 +56,9 @@ DearVoice-OSS/
 │   ├── common/             #   S3 유틸, 테스트용 데이터 생성 함수
 │   └── docker-compose.yml  #   mysql, redis, backend, celery
 ├── k8s/                    # Kubernetes 매니페스트 (자세한 내용은 k8s/README.md)
-├── k8s-gke/                # GKE 배포용 설정 (k8s/ 를 그대로 쓰고 IP·리소스만 덮어씀)
+├── k8s-gke/                # GKE 배포용 설정 (k8s/ 를 그대로 쓰고 도메인·HTTPS·리소스 설정만 덮어씀)
 ├── docker-compose.yml      # 전체 스택 (frontend + backend compose include)
-├── Jenkinsfile             # Jenkins CI 파이프라인
+├── Jenkinsfile             # Jenkins CI/CD 파이프라인 (테스트 → 빌드 → Push → GKE 배포)
 ├── CONTRIBUTING.md         # 브랜치 / 커밋 / PR 규칙
 └── .github/                # Issue · PR 템플릿
 ```
@@ -111,10 +113,15 @@ MySQL · Redis · backend · frontend · Celery(worker, beat) · DB 마이그레
 
 ```bash
 kubectl apply -k k8s        # 로컬 클러스터 (Docker Desktop Kubernetes)
-kubectl apply -k k8s-gke    # GKE (GCP)
+kubectl apply -k k8s-gke    # GKE (GCP) - 처음 설치할 때만
 ```
 
-Secret 생성, Traefik 설치 등 배포 전 준비 과정은 [`k8s/README.md`](k8s/README.md)에 정리되어 있습니다.
+- GKE 배포는 `develop` / `main`에 merge되면 Jenkins가 자동으로 합니다. (아래 CI/CD 파이프라인 참고)
+- Jenkins 배포 이후에는 `kubectl apply -k k8s-gke` 전체를 다시 적용하면 앱 이미지가 `latest`로 되돌아가므로, 인프라만 골라서 적용합니다.
+  ```bash
+  kubectl apply -k k8s-gke -l app.kubernetes.io/part-of=dearvoice
+  ```
+- Secret 생성, Traefik · HTTPS 설치, 직접 적용하는 방법 등은 [`k8s/README.md`](k8s/README.md)에 정리되어 있습니다.
 
 ---
 
@@ -123,7 +130,7 @@ Secret 생성, Traefik 설치 등 배포 전 준비 과정은 [`k8s/README.md`](
 MySQL · Redis · 외부 API 없이 실행됩니다. (DB는 메모리 SQLite, 외부 서비스는 mock 처리)
 
 ```bash
-# backend (100개)
+# backend (105개)
 cd backend
 python manage.py test --settings=config.settings_test --buffer
 
@@ -137,19 +144,23 @@ npm run test:coverage    # 커버리지 보고서
 > - 백엔드 STT 테스트는 FFmpeg가 필요합니다. (Windows: `winget install Gyan.FFmpeg`)
 > - `npm run lint`는 기존 코드의 오류로 실패합니다.
 
-## CI 파이프라인 (Jenkins)
+## CI/CD 파이프라인 (Jenkins)
 
-목표: `develop`, `main` 브랜치와 모든 PR에서 Jenkins가 자동으로 실행되고, 결과가 PR 체크로 표시되어 통과해야만 Merge할 수 있도록 합니다.
+모든 PR과 `develop` / `main` 브랜치에서 Jenkins가 자동으로 실행되고, 결과가 PR 체크(`Jenkins CI`)로 표시됩니다.
+`develop`과 `main`은 `Jenkins CI` 체크를 통과해야만 merge할 수 있도록 보호 규칙이 설정되어 있습니다.
+승인은 `develop`은 1명 이상, `main`은 2명 이상 필요합니다.
 
 | 단계 | 내용 |
 |------|------|
-| Prepare | 커밋 해시로 이미지 태그 생성 |
-| Test backend | backend 이미지 안에서 테스트 실행 + JUnit 리포트 |
-| Test frontend | Vitest 테스트 실행 + JUnit 리포트 |
-| Build images | frontend / backend Docker 이미지 빌드 |
-| Push images | `develop` / `main` 머지 시에만 Docker Hub push |
+| Prepare | 이미지 태그 생성 (빌드번호-커밋해시, 예: `15-a1b2c3d`) |
+| Test frontend | node 컨테이너에서 Vitest 실행 + JUnit 리포트 |
+| Build images | frontend / backend 이미지 빌드 |
+| Test backend | 빌드한 backend 이미지 안에서 Django 테스트 실행 + JUnit 리포트 |
+| Push images | Docker Hub에 Push (`develop` / `main` 머지 시에만) |
+| Deploy to GKE | Migration Job 끝난 뒤 새 이미지 태그로 GKE 배포 (`develop` / `main` 머지 시에만) |
 
-> GKE 자동 배포(CD)는 Jenkins 연결 작업 중입니다.
+- 테스트가 실패하면 이후 단계는 실행되지 않고, PR 체크가 ❌로 표시되어 merge가 막힙니다.
+- 테스트 결과(통과·실패 개수, 실패한 테스트 이름)는 PR 체크의 `Tests / Test frontend`, `Tests / Test backend`에서도 확인할 수 있습니다.
 
 ---
 
@@ -171,3 +182,5 @@ npm run test:coverage    # 커버리지 보고서
 
 API 키, 비밀번호, `.env`, 서비스 계정 JSON 등 인증 정보는 절대 커밋하지 않습니다.
 원본 저장소 이력에 노출된 키는 재사용하지 말고 새로 발급하세요.
+
+- 로그인 · 업로드 API에는 요청 제한이 적용되어 있습니다. (로그인 분당 5회, 업로드 분당 10회)
