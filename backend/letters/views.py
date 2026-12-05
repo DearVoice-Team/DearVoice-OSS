@@ -60,6 +60,7 @@ class LetterCreateView(APIView):
 # S3 업로드용 API
 class S3UploadView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope= 'upload'
 
     def post(self, request):
         file_obj = request.FILES.get('file')
@@ -92,11 +93,16 @@ class LetterListView(ListAPIView):
         ).distinct().prefetch_related('recipients').order_by('-created_at')
 
 
-# 편지 상세 조회 API
+# 편지 상세 조회 API (보낸 사람/받는 사람만)
 class LetterDetailView(RetrieveAPIView):
-    queryset = Letter.objects.all()
     serializer_class = LetterSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        user = self.request.user
+        return Letter.objects.filter(
+            Q(sender=user) | Q(recipients__user=user) | Q(recipients__email=user.email)
+        ).distinct().prefetch_related('recipients')
 
 
 class LetterTranscriptUpdateView(generics.UpdateAPIView):

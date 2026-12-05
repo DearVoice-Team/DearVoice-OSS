@@ -39,3 +39,11 @@ __pycache__/
 *.log
 .vscode/
 .idea/
+dearvoice-*.json
+secrets/
+
+# Jenkins 테스트 결과 (이미지에 들어갈 필요 없음)
+test-reports/
+.pydeps/
+.coverage
+htmlcov/

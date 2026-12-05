@@ -1,0 +1,69 @@
+# GKE 배포용 설정입니다. 기존 k8s/ 설정을 그대로 쓰고 아래 값만 덮어씁니다.
+# 처음 설치: kubectl apply -k k8s-gke
+# Jenkins CD 가 배포한 뒤 직접 적용할 때: kubectl apply -k k8s-gke -l app.kubernetes.io/part-of=dearvoice
+#   (전체를 적용하면 backend · frontend · celery 이미지가 Jenkins 태그에서 latest 로 되돌아갑니다)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../k8s
+
+patches:
+  # 도메인(dearvoice.duckdns.org → 고정 IP dearvoice-ip 34.22.72.212) 으로 접속하므로 주소 값을 바꿉니다.
+  - target:
+      kind: ConfigMap
+      name: backend-config
+    patch: |-
+      - op: replace
+        path: /data/ALLOWED_HOSTS
+        value: "dearvoice.duckdns.org,backend"
+      - op: replace
+        path: /data/FRONTEND_BASE_URL
+        value: "https://dearvoice.duckdns.org"
+      # Django 관리자(/admin) 로그인 폼이 https 주소에서 CSRF 검사를 통과하도록 허용
+      - op: add
+        path: /data/CSRF_TRUSTED_ORIGINS
+        value: "https://dearvoice.duckdns.org"
+
+  # 도메인 + HTTPS: Traefik 이 Let's Encrypt(le) 로 인증서를 자동 발급합니다.
+  - target:
+      kind: Ingress
+      name: dearvoice
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          traefik.ingress.kubernetes.io/router.entrypoints: websecure
+          traefik.ingress.kubernetes.io/router.tls: "true"
+          traefik.ingress.kubernetes.io/router.tls.certresolver: le
+      - op: add
+        path: /spec/rules/0/host
+        value: dearvoice.duckdns.org
+      - op: add
+        path: /spec/tls
+        value:
+          - hosts:
+              - dearvoice.duckdns.org
+
+  # e2-standard-2 노드 1대에 모두 올라가도록 CPU 요청만 낮춥니다. (limit 은 그대로)
+  - target:
+      kind: Deployment
+      name: backend|celery-worker
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m
+  - target:
+      kind: Job
+      name: backend-migrate
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m
+  - target:
+      kind: StatefulSet
+      name: mysql
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/requests/cpu
+        value: 100m

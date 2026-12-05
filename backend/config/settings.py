@@ -17,8 +17,8 @@ def _env_list(name, default=""):
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
-CLOVA_CLIENT_ID = os.getenv("CLOVA_CLIENT_ID")
-CLOVA_CLIENT_SECRET = os.getenv("CLOVA_CLIENT_SECRET")
+CLOVA_SPEECH_INVOKE_URL = os.getenv("CLOVA_SPEECH_INVOKE_URL")
+CLOVA_SPEECH_SECRET_KEY = os.getenv("CLOVA_SPEECH_SECRET_KEY")
 
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET")
@@ -38,6 +38,11 @@ DEBUG = os.getenv("DEBUG", "False").lower() == "true"
 
 # [OSS] 환경변수로 허용 호스트 지정
 ALLOWED_HOSTS = _env_list("ALLOWED_HOSTS", "localhost,127.0.0.1")
+
+# [OSS] HTTPS 배포: Traefik 이 넘겨주는 X-Forwarded-Proto 로 https 요청인지 판단하고,
+# 관리자(/admin) 로그인 폼의 CSRF 검사에서 허용할 https 주소를 환경변수로 지정
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = _env_list("CSRF_TRUSTED_ORIGINS")
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -178,10 +183,20 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'rest_framework_simplejwt.authentication.JWTAuthentication',
     ),
+    'DEFAULT_THROTTLE_CLASSES': [
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
+    ],
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '100/min',
+        'user': '300/min',
+        'login': '5/min',    # 로그인 무차별 대입 방지
+        'upload': '10/min',  # S3 업로드 남용 방지
+    },
+    # nginx 1단 뒤에서 실제 클라이언트 IP로 집계 (K8s Ingress 등 프록시가 늘면 값 조정)
+    'NUM_PROXIES': int(os.getenv('THROTTLE_NUM_PROXIES', '1')),
 }
-
-NCP_CLIENT_ID = os.getenv("NCP_CLIENT_ID")
-NCP_CLIENT_SECRET = os.getenv("NCP_CLIENT_SECRET")
 
 # [OSS] 원본의 localhost 값을 기본값으로 유지하고 환경변수로 재정의 가능하게 함
 CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://localhost:6379/0')
