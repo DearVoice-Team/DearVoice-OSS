@@ -1,5 +1,7 @@
 # GKE 배포용 설정입니다. 기존 k8s/ 설정을 그대로 쓰고 아래 값만 덮어씁니다.
-# 적용: kubectl apply -k k8s-gke
+# 처음 설치: kubectl apply -k k8s-gke
+# Jenkins CD 가 배포한 뒤 직접 적용할 때: kubectl apply -k k8s-gke -l app.kubernetes.io/part-of=dearvoice
+#   (전체를 적용하면 backend · frontend · celery 이미지가 Jenkins 태그에서 latest 로 되돌아갑니다)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
