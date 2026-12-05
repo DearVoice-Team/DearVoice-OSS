@@ -17,6 +17,8 @@ spec:
         app.kubernetes.io/name: redis
         app.kubernetes.io/part-of: dearvoice
     spec:
+      # 종료 신호를 받은 Redis 가 appendonly 파일을 디스크에 기록하고 끝낼 시간
+      terminationGracePeriodSeconds: 30
       containers:
         - name: redis
           image: redis:7-alpine
@@ -31,6 +33,12 @@ spec:
               memory: 128Mi
             limits:
               memory: 256Mi
+          # 재시작 시 appendonly 파일을 다 읽을 때까지 최대 1분 기다림
+          startupProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 5
+            failureThreshold: 12
           readinessProbe:
             exec:
               command: ["redis-cli", "ping"]
