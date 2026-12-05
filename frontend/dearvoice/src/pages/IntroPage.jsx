@@ -90,7 +90,7 @@ function Intro() {
         </div>
         <h1 className="intro-title">Dear Voice</h1>
         <p className="intro-subtitle">
-          : 글자가 닿지 못하는 곳에, 당신의 목소리가 닿습니다.
+          : A letter that carries your heart in your own voice.
         </p>
 
         <div className="register-buttons">
