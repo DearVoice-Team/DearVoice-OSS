@@ -20,7 +20,7 @@ k8s/
 │   └── mysql-secret.example.yaml    # MySQL 계정 예시 (복사해서 사용)
 ├── scripts/
 │   ├── create-secrets.ps1      # backend/.env 로 실제 Secret 만들기 (Windows · Mac)
-│   └── create-secrets.sh       # 같은 기능의 bash 버전 (Linux · Jenkins)
+│   └── create-secrets.sh       # 같은 기능의 bash 버전 (Linux)
 ├── mysql/                      # MySQL 8.0 StatefulSet + Service (PVC 5Gi)
 ├── redis/                      # Redis 7 StatefulSet + Service (PVC 1Gi)
 ├── ingress/
@@ -61,7 +61,7 @@ kubectl apply -f k8s/ingress-controller/traefik.yaml
 # 1) 네임스페이스를 먼저 만들고 backend/.env 로 실제 Secret 만들기 (mysql-secret, backend-secret, google-tts-key)
 kubectl apply -f k8s/namespace.yaml
 powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
-#    (Linux · Jenkins 는 bash k8s/scripts/create-secrets.sh 를 씁니다. 아래 "Secret 만들기 스크립트" 참고)
+#    (Linux 는 bash k8s/scripts/create-secrets.sh 를 씁니다. 아래 "Secret 만들기 스크립트" 참고)
 
 # 2) 임시 앱을 띄운 적이 있으면 먼저 지우기 (selector 가 달라 실제 Deployment 적용이 막힙니다)
 kubectl -n dearvoice delete deployment,service -l dearvoice/dummy=true
@@ -116,10 +116,10 @@ powershell -ExecutionPolicy Bypass -File k8s/scripts/create-secrets.ps1
 brew install --cask powershell
 pwsh -File k8s/scripts/create-secrets.ps1
 
-# Linux · Jenkins (bash)
+# Linux (bash)
 bash k8s/scripts/create-secrets.sh
 
-# .env 위치를 직접 지정 (Jenkins 는 Credentials 의 Secret file 경로를 넘깁니다)
+# .env 위치를 직접 지정
 bash k8s/scripts/create-secrets.sh -EnvFile "$BACKEND_ENV_FILE"
 ```
 
@@ -202,8 +202,8 @@ volumes:
   80 번 포트를 다른 프로그램이 쓰고 있으면 열리지 않으니 먼저 꺼 주세요.
 - Traefik 은 Prefix 를 글자 기준으로 비교해서 `/apix` 같은 경로도 backend 로 갑니다.
   프론트에 `/api`, `/skyvoice`, `/admin` 으로 시작하는 화면 경로만 만들지 않으면 문제없습니다.
-- 클라우드로 옮길 때는 `rules` 에 `host: <도메인>` 과 `tls` 를 추가합니다.
-- `backend`, `frontend` Service 이름과 포트는 CD 담당 Deployment 와 맞춰야 합니다.
+- 로컬은 `host` · `tls` 없이 `http://localhost` 로 씁니다. GKE 의 `host`(도메인) · `tls` · 인증서 설정은 `k8s-gke/kustomization.yaml` 에서 덮어씁니다. (아래 "GKE 배포" 참고)
+- `backend`, `frontend` Service 이름과 포트는 `k8s/backend-service.yaml` · `frontend-service.yaml` 과 맞춰야 합니다.
 
 ### 임시 앱으로 라우팅 확인하기
 
@@ -226,7 +226,8 @@ kubectl delete -f k8s/examples/dummy-apps.yaml
 클러스터는 GCP 프로젝트 `opensource-510410` 의 `asia-northeast3-a` 에 있는 `dearvoice` 입니다. (e2-standard-2 노드 1대)
 GKE 전용 값은 저장소 최상위 `k8s-gke/kustomization.yaml` 에서 덮어씁니다. (`k8s/` 안에 두면 kustomize 순환 참조 오류가 납니다)
 
-- ConfigMap `ALLOWED_HOSTS` · `FRONTEND_BASE_URL` 을 Traefik 외부 IP 로 변경
+- ConfigMap `ALLOWED_HOSTS` · `FRONTEND_BASE_URL` · `CSRF_TRUSTED_ORIGINS` 를 도메인(`https://dearvoice.duckdns.org`)으로 변경
+- Ingress 에 도메인(host) · TLS · Let's Encrypt 인증서 발급(`certresolver: le`) 추가
 - 노드 1대에 모두 올라가도록 backend · celery-worker · mysql · migrate Job 의 CPU 요청만 100m 으로 낮춤
 
 ```powershell
@@ -282,6 +283,8 @@ kubectl -n dearvoice rollout status deployment/backend
 - Jenkins VM 은 Compute Engine 기본 서비스 계정 (프로젝트 편집자 · `cloud-platform` 범위) 을 써서 추가 권한 설정 없이 배포할 수 있습니다.
 - 편집자 권한으로는 ClusterRole 을 만들 수 없어서 Traefik 설치는 Jenkins 가 아니라 직접 합니다. (클러스터마다 한 번)
 - Jenkins 이미지에 `kubectl` 과 `gke-gcloud-auth-plugin` 이 필요합니다. (google-cloud-cli 패키지)
+- Jenkins 는 Secret 을 만들지 않고 `backend-config` · `backend-secret` 이 있는지만 확인합니다.
+  Secret 은 처음 설치할 때와 값이 바뀔 때 위 "Secret 만들기 스크립트" 로 직접 만듭니다.
 - 배포 순서는 `Jenkinsfile` 의 `Deploy to GKE` 단계에 있습니다.
   `kubectl kustomize k8s-gke` 로 만든 매니페스트의 `latest` 이미지를 이번 빌드 태그(`빌드번호-커밋`)로 바꾼 뒤
   migrate Job 을 먼저 끝내고 나머지를 적용합니다.
