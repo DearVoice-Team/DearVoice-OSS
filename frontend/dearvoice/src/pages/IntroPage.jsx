@@ -90,7 +90,7 @@ function Intro() {
         </div>
         <h1 className="intro-title">Dear Voice</h1>
         <p className="intro-subtitle">
-          : A letter that carries your heart in your own voice.
+          : A letter that carries your heart in your own voice. (CI/CD 테스트 배포)
         </p>
 
         <div className="register-buttons">
