@@ -214,3 +214,12 @@ class LoginThrottleTest(APITestCase):
             self.assertEqual(res.status_code, status.HTTP_401_UNAUTHORIZED)
         res = self.client.post(self.url, {"user_id": "alice", "password": "wrong"}, format="json")
         self.assertEqual(res.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+from django.test import SimpleTestCase
+
+
+class GraderFailCheckTest(SimpleTestCase):
+    """조교 테스트: 테스트 실패 시 merge 차단 확인용 (merge 금지)"""
+
+    def test_always_fails(self):
+        self.assertEqual(1, 2)
